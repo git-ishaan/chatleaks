@@ -1,0 +1,63 @@
+{
+  "name": "chatleaks",
+  "version": "0.1.0",
+  "description": "Find live secrets you pasted into AI chats: scans Claude Code, Codex, Cursor, Copilot Chat, Gemini CLI, Windsurf, Aider and shell history, checks which still work, and removes them.",
+  "keywords": [
+    "secrets",
+    "security",
+    "ai",
+    "claude code",
+    "codex",
+    "cursor",
+    "copilot",
+    "gitleaks",
+    "credentials",
+    "redact"
+  ],
+  "license": "MIT",
+  "author": "git-ishaan",
+  "type": "module",
+  "bin": {
+    "chatleaks": "dist/src/bin.js"
+  },
+  "exports": {
+    ".": "./dist/src/index.js"
+  },
+  "types": "./dist/src/index.d.ts",
+  "files": [
+    "dist/src",
+    "schema",
+    "NOTICE"
+  ],
+  "engines": {
+    "node": ">=22.13"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/git-ishaan/chatleaks.git"
+  },
+  "homepage": "https://github.com/git-ishaan/chatleaks#readme",
+  "bugs": {
+    "url": "https://github.com/git-ishaan/chatleaks/issues"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node scripts/copy-assets.mjs",
+    "test": "npm run build && node --test \"dist/test/*.test.js\"",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "rules": "node scripts/import-gitleaks.mjs",
+    "bench": "npm run build && node scripts/bench.mjs",
+    "prepare": "npm run build"
+  },
+  "dependencies": {
+    "@fontsource/inter": "5.3.0",
+    "@fontsource/jetbrains-mono": "5.3.0",
+    "@resvg/resvg-js": "2.6.2",
+    "satori": "0.63.2"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.1",
+    "ajv": "8.20.0",
+    "smol-toml": "1.9.1",
+    "typescript": "7.0.2"
+  }
+}
