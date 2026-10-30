@@ -22,22 +22,31 @@ const POSIX = {
 };
 
 /**
- * RE2 → JavaScript. Case-insensitive modifiers anywhere ((?i) or (?i:…)) make the whole pattern
- * case-insensitive: JavaScript has no scoped modifiers on every supported Node version. That can only
- * widen a match, never miss one; entropy and allowlists still apply.
+ * RE2 → JavaScript that compiles on Node 22, which has no scoped regex modifiers.
+ * - (?i) and (?i:…) make the whole pattern case-insensitive
+ * - (?-i:…) becomes a plain group (it can only have narrowed a case-insensitive pattern)
+ * - (?s:…) makes the whole pattern dot-all
+ * Each change can only widen a match, never miss one; entropy and allowlists still apply.
  */
 function translate(re) {
   let ci = false;
-  let out = re.replace(/\(\?i\)/g, () => ((ci = true), "")).replace(/\(\?i:/g, () => ((ci = true), "(?:"));
+  let dotAll = false;
+  let out = re
+    .replace(/\(\?i\)/g, () => ((ci = true), ""))
+    .replace(/\(\?i:/g, () => ((ci = true), "(?:"))
+    .replace(/\(\?-i:/g, "(?:")
+    .replace(/\(\?s:/g, () => ((dotAll = true), "(?:"));
   out = out.replace(/\(\?P</g, "(?<");
   for (const [posix, js] of Object.entries(POSIX)) out = out.split(posix).join(js);
   out = out.replace(/\\z/g, "$").replace(/\\A/g, "^");
-  return { source: out, flags: ci ? "i" : "" };
+  const leftover = /\(\?[a-zA-Z-]+[:)]/.exec(out);
+  if (leftover) throw new Error(`unsupported regex flag group ${leftover[0]}`);
+  return { source: out, flags: `${ci ? "i" : ""}${dotAll ? "s" : ""}` };
 }
 
 function compile(re, where, failures) {
-  const t = translate(re);
   try {
+    const t = translate(re);
     new RegExp(t.source, t.flags);
     return t;
   } catch (err) {
