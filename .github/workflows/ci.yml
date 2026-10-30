@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: test (${{ matrix.os }}, node ${{ matrix.node }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: Run the documented examples
+        shell: bash
+        run: bash scripts/examples.sh
+
+  performance:
+    # PRD A1: a 1 GB history scans in under 15 seconds.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Scan 1 GB of transcripts
+        run: |
+          npm run bench --silent -- 1024 | tee bench.txt
+          seconds=$(grep -oE '[0-9.]+ s ·' bench.txt | grep -oE '^[0-9.]+')
+          awk -v s="$seconds" 'BEGIN { if (s >= 15) { print "too slow: " s " s"; exit 1 } }'
+
+  rules:
+    # The converted rules must match what the importer produces from the vendored gitleaks file.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run rules && git diff --exit-code src/rules/gitleaks.json
+
+  self-scan:
+    # Nothing credential-shaped may be committed: chatleaks scans its own repository.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: node dist/src/bin.js --path src --path test --path scripts --path docs --path site --path schema --path vendor --path README.md --path package.json
