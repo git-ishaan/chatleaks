@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/git-ishaan/chatleaks/schema/report.schema.json",
+  "title": "chatleaks --json report",
+  "description": "Output of `chatleaks --json`. Secret values are never included; `masked` holds the first four characters only.",
+  "type": "object",
+  "required": ["version", "scannedBytes", "durationMs", "sources", "findings", "verifyCalls", "errors"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "type": "string" },
+    "scannedBytes": { "type": "integer", "minimum": 0 },
+    "durationMs": { "type": "integer", "minimum": 0 },
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["agent", "name", "files", "note"],
+        "additionalProperties": false,
+        "properties": {
+          "agent": { "$ref": "#/$defs/agent" },
+          "name": { "type": "string" },
+          "files": { "type": "integer", "minimum": 0 },
+          "note": { "type": "string" }
+        }
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "ruleId", "type", "masked", "length", "agents", "places", "firstSeen", "lastSeen", "status", "statusDetail", "rotateUrl"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "pattern": "^[0-9a-f]{6}$", "description": "First 6 hex characters of sha256(value)." },
+          "ruleId": { "type": "string" },
+          "type": { "type": "string" },
+          "masked": { "type": "string", "pattern": "^.{1,4}…$" },
+          "length": { "type": "integer", "minimum": 1 },
+          "agents": { "type": "array", "items": { "$ref": "#/$defs/agent" }, "minItems": 1 },
+          "places": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["agent", "path", "locator"],
+              "additionalProperties": false,
+              "properties": { "agent": { "$ref": "#/$defs/agent" }, "path": { "type": "string" }, "locator": { "type": "string" } }
+            }
+          },
+          "firstSeen": { "type": ["string", "null"], "format": "date-time" },
+          "lastSeen": { "type": ["string", "null"], "format": "date-time" },
+          "status": { "enum": ["unchecked", "live", "live-restricted", "dead", "unknown"] },
+          "statusDetail": { "type": ["string", "null"] },
+          "rotateUrl": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "verifyCalls": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["findingId", "method", "url", "status", "result"],
+        "additionalProperties": false,
+        "properties": {
+          "findingId": { "type": "string" },
+          "method": { "enum": ["GET", "POST"] },
+          "url": { "type": "string" },
+          "status": { "type": ["integer", "null"] },
+          "result": { "enum": ["live", "live-restricted", "dead", "unknown"] }
+        }
+      }
+    },
+    "errors": {
+      "type": "array",
+      "items": { "type": "object", "required": ["path", "message"], "properties": { "path": { "type": "string" }, "message": { "type": "string" } } }
+    }
+  },
+  "$defs": {
+    "agent": { "enum": ["claude-code", "codex", "cursor", "copilot", "gemini", "windsurf", "aider", "mcp-config", "shell", "file"] }
+  }
+}
