@@ -209,7 +209,7 @@ chatleaks --counts-only
 
 **Why isn't `~/.codex/auth.json` reported?** It's where Codex stores its own login on purpose. Credential stores aren't leaks ([list](sources.md#never-read-credential-stores)).
 
-**How fast is it?** About 1 GB of history in 2 seconds on an M4 Pro laptop (8 worker threads). CI checks 1 GB in under 15 seconds on GitHub's runners.
+**How fast is it?** About 1 GB of history in 2 seconds on a 14-core M4 Pro laptop (worker threads), and 1 GB in about 13–14 seconds on GitHub's 2-vCPU Linux runner, where CI checks it stays under 15 seconds.
 
 **Which rules does it use?** 221 rules converted from [gitleaks](https://github.com/gitleaks/gitleaks) (MIT; see NOTICE), plus AWS secret access keys and database URLs with passwords. `npm run rules` regenerates them from the vendored gitleaks file.
 
