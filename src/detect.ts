@@ -35,12 +35,13 @@ function lineAround(text: string, index: number): string {
   return text.slice(start, end === -1 ? text.length : end);
 }
 
+/** gitleaks semantics: an allowlist's regexes test its regexTarget; its stopwords always test the secret. */
 function allowedByRule(rule: Rule, secret: string, match: string, line: string): boolean {
+  const lowerSecret = secret.toLowerCase();
   for (const a of rule.allowlists) {
     const target = a.target === "match" ? match : a.target === "line" ? line : secret;
-    const lower = target.toLowerCase();
     const regexHit = a.regexes.length > 0 && a.regexes.some((re) => re.test(target));
-    const stopHit = a.stopwords.length > 0 && a.stopwords.some((w) => lower.includes(w));
+    const stopHit = a.stopwords.length > 0 && a.stopwords.some((w) => lowerSecret.includes(w));
     const hit = a.condition === "AND" ? (a.regexes.length === 0 || regexHit) && (a.stopwords.length === 0 || stopHit) : regexHit || stopHit;
     if (hit) return true;
   }
@@ -55,30 +56,76 @@ function allowedGlobally(secret: string): boolean {
 /** Strings longer than this with no whitespace are binary blobs (base64 images, minified bundles), not chat text. */
 const MAX_BLOB = 256 * 1024;
 
+/** "sha256:<value>", "sha512-<value>": a hash digest (Docker, npm integrity, certificate pins), not a secret. */
+const DIGEST_BEFORE = /sha(?:1|224|256|384|512)[:=-]\s*["']?$/i;
+
+/** How far a windowed rule looks around a keyword: before it (the name part) and after it (the value). */
+const WINDOW_BEFORE = 80;
+const WINDOW_AFTER = 260;
+
 /** Every secret in `text`, after keyword prefiltering, entropy checks and allowlists. */
 export function scanText(text: string): RawMatch[] {
   if (text.length === 0) return [];
   if (text.length > MAX_BLOB && !/\s/.test(text.slice(0, MAX_BLOB))) return [];
   const out: RawMatch[] = [];
   const rules = RULESET.rules;
-  for (const ri of KEYWORDS.candidates(text)) {
+  const { rules: candidates, windows } = KEYWORDS.candidates(text);
+  for (const ri of candidates) {
     const rule = rules[ri] as Rule;
-    rule.regex.lastIndex = 0;
-    let m: RegExpExecArray | null;
-    while ((m = rule.regex.exec(text)) !== null) {
-      if (m[0].length === 0) {
-        rule.regex.lastIndex++;
+    const spans = windows.get(ri);
+    if (!spans) {
+      collect(rule, text, 0, text.length, out);
+      continue;
+    }
+    // Merge overlapping windows around each keyword, then run the rule only inside them.
+    // If a window cut a match short, run the rule once over the whole text instead.
+    let cut = false;
+    let start = -1;
+    let end = -1;
+    for (const p of spans) {
+      const s = Math.max(0, p - WINDOW_BEFORE);
+      const e = Math.min(text.length, p + WINDOW_AFTER);
+      if (start !== -1 && s <= end) {
+        end = Math.max(end, e);
         continue;
       }
-      const secret = secretOf(m, rule);
-      if (!secret || secret.length < 8) continue;
-      if (rule.entropy !== undefined && entropy(secret) < rule.entropy) continue;
-      const index = m.index + Math.max(0, m[0].indexOf(secret));
-      if (allowedGlobally(secret) || allowedByRule(rule, secret, m[0], lineAround(text, index))) continue;
-      out.push({ ruleId: rule.id, secret, index, context: text.slice(Math.max(0, index - 150), index + secret.length + 150) });
+      if (start !== -1) cut = collect(rule, text, start, end, out) || cut;
+      [start, end] = [s, e];
     }
+    if (start !== -1) cut = collect(rule, text, start, end, out) || cut;
+    if (cut) collect(rule, text, 0, text.length, out);
   }
   return dropOverlaps(out);
+}
+
+/**
+ * Runs one rule over text[from, to) and adds its matches. Returns true when a match touches a window
+ * edge that isn't the edge of the text, meaning the window may have cut it.
+ */
+function collect(rule: Rule, text: string, from: number, to: number, out: RawMatch[]): boolean {
+  const part = from === 0 && to === text.length ? text : text.slice(from, to);
+  rule.regex.lastIndex = 0;
+  let cut = false;
+  let m: RegExpExecArray | null;
+  while ((m = rule.regex.exec(part)) !== null) {
+    if (m[0].length === 0) {
+      rule.regex.lastIndex++;
+      continue;
+    }
+    if ((from > 0 && m.index === 0) || (to < text.length && m.index + m[0].length >= part.length)) {
+      cut = true;
+      continue;
+    }
+    const secret = secretOf(m, rule);
+    if (!secret || secret.length < 8) continue;
+    if (rule.entropy !== undefined && entropy(secret) < rule.entropy) continue;
+    const index = from + m.index + Math.max(0, m[0].indexOf(secret));
+    if (allowedGlobally(secret) || allowedByRule(rule, secret, m[0], lineAround(text, index))) continue;
+    if (rule.id === "generic-api-key" && DIGEST_BEFORE.test(text.slice(Math.max(0, index - 16), index))) continue;
+    if (out.some((o) => o.ruleId === rule.id && o.index === index)) continue;
+    out.push({ ruleId: rule.id, secret, index, context: text.slice(Math.max(0, index - 150), index + secret.length + 150) });
+  }
+  return cut;
 }
 
 /**

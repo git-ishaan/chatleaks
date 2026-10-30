@@ -5,7 +5,7 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { entropy, scanText } from "../src/detect.js";
 import { mask, typeName } from "../src/findings.js";
-import { KEYWORDS, RULESET } from "../src/rules/index.js";
+import { KEYWORDS, KeywordIndex, RULESET } from "../src/rules/index.js";
 import { fakeSecrets } from "./helpers.js";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -22,10 +22,22 @@ describe("rules", () => {
   it("keyword index selects exactly the rules whose keywords appear", () => {
     const aws = RULESET.rules.findIndex((r) => r.id === "aws-access-token");
     const github = RULESET.rules.findIndex((r) => r.id === "github-pat");
-    const picked = KEYWORDS.candidates("export AKIA-something and nothing else");
-    assert.ok(picked.has(aws));
-    assert.ok(!picked.has(github));
-    assert.ok(KEYWORDS.candidates("GHP_ uppercase works too").has(github));
+    const picked = KEYWORDS.candidates("export AKIA-something and nothing else").rules;
+    assert.ok(picked.includes(aws));
+    assert.ok(!picked.includes(github));
+    assert.ok(KEYWORDS.candidates("GHP_ uppercase works too").rules.includes(github));
+  });
+
+  it("windowed generic rule finds the same secrets as a full-text run, including near window edges", () => {
+    // High-entropy value (the generic rule needs entropy ≥ 3.5), built from the seeded fake generator.
+    const value = fakeSecrets(5).github.slice(4, 36);
+    const full = new KeywordIndex(RULESET.rules); // no windowing: the reference result
+    assert.ok(full.windowed.every((w) => w === 0));
+    for (const pad of [0, 1, 79, 80, 81, 200, 259, 260, 261, 5000]) {
+      const text = `${"lorem ipsum ".repeat(Math.ceil(pad / 12)).slice(0, pad)} api_token = "${value}" and more text ${"dolor ".repeat(50)}`;
+      const hits = scanText(text).filter((m) => m.ruleId === "generic-api-key");
+      assert.deepEqual(hits.map((h) => h.secret), [value], `pad ${pad}`);
+    }
   });
 });
 
@@ -83,6 +95,8 @@ describe("detection (A2)", () => {
       "sha256-ZK5Z8m7LB2TzG8Ae4Ux1wR5R2+N0DEz1b3l5QbXvEZM= integrity",
       "token = process.env.GITHUB_TOKEN",
       "password: <your-password-here>",
+      "image digest key: sha256:9b2a5c1f0e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d9c8b7a6f5e4d3c2b",
+      "Public key ping-sha256: pL1Ux9qbR2ZtYy8mKcVnD4wE7sA0fH3jG6iT5oPrB1Q=",
     ].join("\n");
     assert.deepEqual(scanText(clean).map((f) => `${f.ruleId}:${mask(f.secret)}`), []);
   });
