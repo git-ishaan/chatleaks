@@ -1,0 +1,141 @@
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+import { entropy, scanText } from "../src/detect.js";
+import { mask, typeName } from "../src/findings.js";
+import { KEYWORDS, RULESET } from "../src/rules/index.js";
+import { fakeSecrets } from "./helpers.js";
+
+const root = fileURLToPath(new URL("../../", import.meta.url));
+
+describe("rules", () => {
+  it("ships the converted gitleaks rules plus chatleaks' own (150+)", () => {
+    assert.ok(RULESET.rules.length >= 220, `${RULESET.rules.length} rules`);
+    assert.match(RULESET.source, /gitleaks.*MIT/);
+    for (const id of ["aws-access-token", "aws-secret-access-key", "github-pat", "openai-api-key", "anthropic-api-key", "stripe-access-token", "slack-bot-token", "private-key", "generic-api-key", "database-url"]) {
+      assert.ok(RULESET.rules.some((r) => r.id === id), `missing ${id}`);
+    }
+  });
+
+  it("keyword index selects exactly the rules whose keywords appear", () => {
+    const aws = RULESET.rules.findIndex((r) => r.id === "aws-access-token");
+    const github = RULESET.rules.findIndex((r) => r.id === "github-pat");
+    const picked = KEYWORDS.candidates("export AKIA-something and nothing else");
+    assert.ok(picked.has(aws));
+    assert.ok(!picked.has(github));
+    assert.ok(KEYWORDS.candidates("GHP_ uppercase works too").has(github));
+  });
+});
+
+describe("detection (A2)", () => {
+  const s = fakeSecrets();
+  const ids: Record<keyof typeof s, string> = {
+    aws: "aws-access-token",
+    awsSecret: "aws-secret-access-key",
+    github: "github-pat",
+    openai: "openai-api-key",
+    anthropic: "anthropic-api-key",
+    stripe: "stripe-access-token",
+    slack: "slack-bot-token",
+    database: "database-url",
+  };
+
+  it("finds every seeded secret in chat-like text, with the right rule", () => {
+    for (const seed of [1, 2, 3, 42, 99]) {
+      const fake = fakeSecrets(seed);
+      const text = [
+        `here's my .env, why doesn't it work?`,
+        `AWS_ACCESS_KEY_ID=${fake.aws}`,
+        `AWS_SECRET_ACCESS_KEY=${fake.awsSecret}`,
+        `GITHUB_TOKEN="${fake.github}"`,
+        `client = OpenAI(api_key="${fake.openai}")`,
+        `ANTHROPIC_API_KEY: ${fake.anthropic}`,
+        `stripe.api_key = '${fake.stripe}'`,
+        `SLACK_BOT_TOKEN=${fake.slack}`,
+        `DATABASE_URL=${fake.database}`,
+      ].join("\n");
+      const found = scanText(text);
+      for (const [name, value] of Object.entries(fake) as [keyof typeof fake, string][]) {
+        const hit = found.find((f) => f.secret === value);
+        assert.ok(hit, `seed ${seed}: missed ${name}`);
+        assert.equal(hit.ruleId, ids[name], `seed ${seed}: ${name} matched ${hit.ruleId}`);
+      }
+      assert.equal(found.length, Object.keys(fake).length, `seed ${seed}: unexpected extra matches ${found.map((f) => f.ruleId).join(",")}`);
+    }
+  });
+
+  it("finds secrets inside JSON-escaped and multi-line text", () => {
+    const key = ["-----BEGIN ", "OPENSSH PRIVATE KEY-----\n", "b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW\nQyNTUxOQAAACDvrTzT1mJ0u2J3H6v5q9lP2kNw8u5Jz7Xq3c4n5Rk9pwAAAJiS0p7SktKe\n", "-----END OPENSSH PRIVATE KEY-----"].join("");
+    assert.equal(scanText(`look at this key\n${key}\nthanks`)[0]?.ruleId, "private-key");
+  });
+
+  it("ignores placeholders, documented examples and look-alikes", () => {
+    const clean = [
+      "postgres://user:password@localhost:5432/db",
+      "DATABASE_URL=postgres://app:${DB_PASSWORD}@db:5432/app",
+      ["AKIA", "IOSFODNN7EXAMPLE"].join(""),
+      "OPENAI_API_KEY=sk-...",
+      "GITHUB_TOKEN=${{ secrets.GITHUB_TOKEN }}",
+      "commit 3f2a1c9e8b7d6c5a4f3e2d1c0b9a8f7e6d5c4b3a",
+      "id: 0c23e3d5-90e6-4f18-9232-c5b00c3fdf32",
+      "sha256-ZK5Z8m7LB2TzG8Ae4Ux1wR5R2+N0DEz1b3l5QbXvEZM= integrity",
+      "token = process.env.GITHUB_TOKEN",
+      "password: <your-password-here>",
+    ].join("\n");
+    assert.deepEqual(scanText(clean).map((f) => `${f.ruleId}:${mask(f.secret)}`), []);
+  });
+
+  it("keeps false positives under 2% on a clean corpus of real code (A2)", () => {
+    // Real files with plenty of hashes, ids, URLs and examples: this project, its lockfile (integrity
+    // hashes) and Node's type declarations (2.5 MB, identical on every OS).
+    const files = [
+      ...listFiles(join(root, "src")),
+      ...listFiles(join(root, "scripts")),
+      join(root, "package-lock.json"),
+      ...listFiles(join(root, "node_modules", "@types", "node")).filter((f) => f.endsWith(".d.ts")),
+    ].filter((f) => !f.endsWith("gitleaks.json"));
+    let lines = 0;
+    const hits: string[] = [];
+    for (const f of files) {
+      const text = readFileSync(f, "utf8");
+      lines += text.split("\n").length;
+      for (const m of scanText(text)) hits.push(`${f.slice(root.length)}: ${m.ruleId}`);
+    }
+    // Rate per 1,000 lines scanned; the bar is 20 per 1,000 (2%). Expect far lower.
+    const rate = (hits.length / lines) * 1000;
+    assert.ok(rate < 20, `${hits.length} false positives in ${lines} lines: ${hits.slice(0, 5).join("; ")}`);
+    assert.ok(hits.length <= 2, `expected almost none, got ${hits.length}: ${hits.join("; ")}`);
+  });
+
+  it("skips large binary blobs (base64 images) instead of scanning them", () => {
+    assert.deepEqual(scanText("A".repeat(300 * 1024)), []);
+  });
+});
+
+describe("helpers", () => {
+  it("entropy", () => {
+    assert.equal(entropy("aaaa"), 0);
+    assert.equal(entropy("ab"), 1);
+    assert.ok(entropy(fakeSecrets().github) > 4);
+  });
+
+  it("masks to four characters whatever the length", () => {
+    assert.equal(mask("sk-proj-abcdef"), "sk-p…");
+    assert.equal(mask("ab"), "ab…");
+  });
+
+  it("names secret types readably", () => {
+    assert.equal(typeName("aws-access-token"), "AWS access key");
+    assert.equal(typeName("github-fine-grained-pat"), "GitHub token");
+    assert.equal(typeName("huggingface-access-token"), "Hugging Face access token");
+  });
+});
+
+function listFiles(dir: string): string[] {
+  return readdirSync(dir).flatMap((n) => {
+    const p = join(dir, n);
+    return statSync(p).isDirectory() ? listFiles(p) : [p];
+  });
+}
