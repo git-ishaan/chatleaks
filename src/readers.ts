@@ -1,4 +1,6 @@
 import { createReadStream, readFileSync, statSync } from "node:fs";
+import { open } from "node:fs/promises";
+import { StringDecoder } from "node:string_decoder";
 import { createInterface } from "node:readline";
 import type { Chunk, SourceFile } from "./model.js";
 import { openSqlite } from "./sqlite.js";
@@ -7,23 +9,37 @@ const MAX_JSON_BYTES = 200 * 1024 * 1024;
 const TEXT_BLOCK_LINES = 400;
 const TEXT_OVERLAP_LINES = 40;
 
-/** Reads a source file as chunks of text. Streams JSONL and text, so multi-GB histories never sit in memory at once. */
-export async function* readChunks(file: SourceFile): AsyncGenerator<Chunk> {
+/**
+ * Reads a source file as batches of text chunks. Streams JSONL and text, so multi-GB histories never sit
+ * in memory at once; batching keeps per-line async overhead out of the hot path.
+ */
+export async function* readChunks(file: SourceFile): AsyncGenerator<Chunk[]> {
   switch (file.format) {
     case "jsonl":
       yield* readJsonl(file.path);
       return;
     case "json":
-      yield* readJson(file.path);
+      yield* batches(readJson(file.path));
       return;
     case "text":
-      if (file.agent === "shell" && /zsh_history$/.test(file.path)) yield* readZshHistory(file.path);
-      else yield* readText(file.path);
+      yield* batches(file.agent === "shell" && /zsh_history$/.test(file.path) ? readZshHistory(file.path) : readText(file.path));
       return;
     case "sqlite":
-      yield* readSqlite(file.path);
+      yield* batches(readSqlite(file.path));
       return;
   }
+}
+
+async function* batches(source: AsyncGenerator<Chunk>, size = 256): AsyncGenerator<Chunk[]> {
+  let batch: Chunk[] = [];
+  for await (const c of source) {
+    batch.push(c);
+    if (batch.length >= size) {
+      yield batch;
+      batch = [];
+    }
+  }
+  if (batch.length > 0) yield batch;
 }
 
 /** All string values in a JSON value, depth first. */
@@ -45,24 +61,47 @@ function timestampOf(value: unknown): Date | undefined {
   return undefined;
 }
 
-async function* readJsonl(path: string): AsyncGenerator<Chunk> {
-  const lines = createInterface({ input: createReadStream(path, { encoding: "utf8" }), crlfDelay: Infinity });
+const BLOCK = 1024 * 1024;
+
+function jsonlChunk(line: string, locator: string): Chunk | undefined {
+  if (line.trim() === "") return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(line);
+  } catch {
+    return { text: line, locator };
+  }
+  // Native JSON.parse is faster than scanning raw text (measured), and decodes escapes correctly.
+  const chunk: Chunk = { text: typeof parsed === "string" ? parsed : stringsOf(parsed).join("\n"), locator };
+  const ts = timestampOf(parsed);
+  if (ts) chunk.timestamp = ts;
+  return chunk;
+}
+
+/** Reads 1 MB blocks and splits lines itself: one await per block instead of one per line. */
+async function* readJsonl(path: string): AsyncGenerator<Chunk[]> {
+  const handle = await open(path, "r");
+  const decoder = new StringDecoder("utf8");
+  const buffer = Buffer.allocUnsafe(BLOCK);
+  let rest = "";
   let n = 0;
-  for await (const line of lines) {
-    n++;
-    if (line.trim() === "") continue;
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(line);
-    } catch {
-      yield { text: line, locator: `${path}:${n}` };
-      continue;
+  try {
+    for (;;) {
+      const { bytesRead } = await handle.read(buffer, 0, BLOCK, null);
+      const text = rest + (bytesRead > 0 ? decoder.write(buffer.subarray(0, bytesRead)) : decoder.end());
+      const lines = text.split("\n");
+      rest = bytesRead > 0 ? (lines.pop() as string) : "";
+      const batch: Chunk[] = [];
+      for (const raw of lines) {
+        n++;
+        const chunk = jsonlChunk(raw.endsWith("\r") ? raw.slice(0, -1) : raw, `${path}:${n}`);
+        if (chunk) batch.push(chunk);
+      }
+      if (batch.length > 0) yield batch;
+      if (bytesRead === 0) return;
     }
-    // Native JSON.parse is faster than scanning raw text (measured), and decodes escapes correctly.
-    const chunk: Chunk = { text: typeof parsed === "string" ? parsed : stringsOf(parsed).join("\n"), locator: `${path}:${n}` };
-    const ts = timestampOf(parsed);
-    if (ts) chunk.timestamp = ts;
-    yield chunk;
+  } finally {
+    await handle.close();
   }
 }
 

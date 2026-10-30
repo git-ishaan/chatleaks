@@ -54,7 +54,9 @@ export async function scan(opts: ScanOptions): Promise<ScanResult> {
     }
   }
 
-  const workerCount = opts.workers ?? (bytes >= PARALLEL_THRESHOLD && discovered.files.length > 1 ? Math.min(8, availableParallelism(), discovered.files.length) : 0);
+  // Measured on a 2-vCPU runner: 2 workers were slower than the main thread alone, so workers start at 4 cores.
+  const cores = availableParallelism();
+  const workerCount = opts.workers ?? (bytes >= PARALLEL_THRESHOLD && discovered.files.length > 1 && cores >= 4 ? Math.min(8, cores, discovered.files.length) : 0);
   const results = workerCount > 0 ? await scanInWorkers(discovered.files, workerCount, opts.onProgress) : await scanHere(discovered.files, opts.onProgress);
 
   const matches: Match[] = [];

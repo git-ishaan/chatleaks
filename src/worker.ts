@@ -17,11 +17,13 @@ export type WorkerReply = { path: string; matches: WorkerMatch[] } | { path: str
 /** Scans one file; shared by the main thread and worker threads. */
 export async function scanFile(source: SourceFile): Promise<WorkerMatch[]> {
   const out: WorkerMatch[] = [];
-  for await (const chunk of readChunks(source)) {
-    for (const m of scanText(chunk.text)) {
-      const match: WorkerMatch = { ruleId: m.ruleId, secret: m.secret, locator: chunk.locator, context: m.context };
-      if (chunk.timestamp) match.timestamp = chunk.timestamp.getTime();
-      out.push(match);
+  for await (const batch of readChunks(source)) {
+    for (const chunk of batch) {
+      for (const m of scanText(chunk.text)) {
+        const match: WorkerMatch = { ruleId: m.ruleId, secret: m.secret, locator: chunk.locator, context: m.context };
+        if (chunk.timestamp) match.timestamp = chunk.timestamp.getTime();
+        out.push(match);
+      }
     }
   }
   return out;

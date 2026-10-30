@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { after, describe, it } from "node:test";
 import { scan } from "../src/scan.js";
 import { discover } from "../src/sources.js";
@@ -54,6 +56,28 @@ describe("scan", () => {
     const parallel = await scan({ env: h.env, workers: 3 });
     assert.deepEqual(summary(parallel), summary(here));
     assert.equal(parallel.errors.length, 0);
+  });
+
+  it("reads JSONL correctly across 1 MB block boundaries, long lines, multi-byte text and CRLF", async () => {
+    const h = buildHome();
+    const { github, stripe, openai } = h.secrets;
+    const path = join(h.home, "big.jsonl");
+    // Line 1 is long enough that line 2 starts just before the 1 MB boundary, so its secret straddles it.
+    const pad1 = "ü".repeat(Math.floor((1024 * 1024 - 120) / 2)); // 2-byte characters, so a split lands mid-character
+    const lines = [
+      JSON.stringify({ type: "user", text: pad1 }),
+      JSON.stringify({ type: "user", timestamp: "2026-10-03T00:00:00Z", text: `token ${github} 🎉` }),
+      JSON.stringify({ type: "user", text: `${"x".repeat(1_500_000)} sk ${stripe} end` }), // longer than a block
+      JSON.stringify({ type: "user", text: `last ${openai}` }), // no trailing newline
+    ];
+    writeFileSync(path, lines.join("\r\n"));
+    const r = await scan({ env: h.env, files: [{ agent: "file", path, format: "jsonl" }], workers: 0 });
+    const where = (v: string) => r.findings.find((f) => f.secret === v)?.places[0]?.locator;
+    assert.equal(where(github), `${path}:2`);
+    assert.equal(where(stripe), `${path}:3`);
+    assert.equal(where(openai), `${path}:4`);
+    assert.equal(r.findings.find((f) => f.secret === github)?.lastSeen?.toISOString(), "2026-10-03T00:00:00.000Z");
+    assert.equal(r.findings.length, 3);
   });
 
   it("reads zsh extended history timestamps", async () => {

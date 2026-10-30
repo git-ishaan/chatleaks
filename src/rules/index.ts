@@ -66,8 +66,6 @@ export const RULESET = load();
 export class KeywordIndex {
   private readonly table: Int32Array;
   private readonly out: number[][];
-  /** 1 where a state completes at least one keyword (skips empty lookups in the hot loop). */
-  private readonly hasOut: Uint8Array;
   private readonly always: number[] = [];
   /** Rules run only around their keyword hits instead of over the whole text. */
   readonly windowed: Uint8Array;
@@ -120,9 +118,16 @@ export class KeywordIndex {
         }
       }
     }
-    this.table = table;
     this.out = out.map((set) => [...set]);
-    this.hasOut = Uint8Array.from(this.out, (o) => (o.length > 0 ? 1 : 0));
+    // Encode each entry as the next state's row offset (state × 128); a state that completes a keyword
+    // is stored as −offset − 1. Upper-case ASCII letters share their lower-case transitions.
+    const encoded = new Int32Array(table.length);
+    for (let i = 0; i < table.length; i++) {
+      const to = table[i] as number;
+      encoded[i] = (this.out[to] as number[]).length > 0 ? -(to * 128) - 1 : to * 128;
+    }
+    for (let st = 0; st < next.length; st++) for (let c = 65; c <= 90; c++) encoded[st * 128 + c] = encoded[st * 128 + c + 32] as number;
+    this.table = encoded;
   }
 
   /**
@@ -130,7 +135,7 @@ export class KeywordIndex {
    * (at most 256 per rule; beyond that the rule runs on the whole text).
    */
   candidates(text: string): { rules: number[]; windows: Map<number, number[]> } {
-    const { table, out, hasOut, windowed } = this;
+    const { table, out, windowed } = this;
     const seen = new Uint8Array(windowed.length);
     const rules: number[] = [];
     const windows = new Map<number, number[]>();
@@ -138,17 +143,20 @@ export class KeywordIndex {
       seen[r] = 1;
       rules.push(r);
     }
-    let state = 0;
+    let row = 0;
     for (let i = 0; i < text.length; i++) {
-      let c = text.charCodeAt(i);
-      if (c >= 65 && c <= 90) c += 32; // ASCII lower-case
-      else if (c >= 128) {
-        state = 0;
+      const c = text.charCodeAt(i);
+      if (c >= 128) {
+        row = 0;
         continue;
       }
-      state = table[state * 128 + c] as number;
-      if (hasOut[state] === 0) continue;
-      for (const r of out[state] as number[]) {
+      const v = table[row + c] as number;
+      if (v >= 0) {
+        row = v;
+        continue;
+      }
+      row = -v - 1;
+      for (const r of out[row >> 7] as number[]) {
         if (seen[r] === 0) {
           seen[r] = 1;
           rules.push(r);
