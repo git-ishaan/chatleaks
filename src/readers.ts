@@ -58,7 +58,8 @@ async function* readJsonl(path: string): AsyncGenerator<Chunk> {
       yield { text: line, locator: `${path}:${n}` };
       continue;
     }
-    const chunk: Chunk = { text: stringsOf(parsed).join("\n"), locator: `${path}:${n}` };
+    // Native JSON.parse is faster than scanning raw text (measured), and decodes escapes correctly.
+    const chunk: Chunk = { text: typeof parsed === "string" ? parsed : stringsOf(parsed).join("\n"), locator: `${path}:${n}` };
     const ts = timestampOf(parsed);
     if (ts) chunk.timestamp = ts;
     yield chunk;

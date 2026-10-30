@@ -8,6 +8,8 @@ import { scan } from "../dist/src/scan.js";
 import { fakeSecrets } from "../dist/test/helpers.js";
 
 const mb = Number(process.argv[2] ?? 256);
+// Optional second argument: number of worker threads (0 = main thread only).
+const workers = process.argv[3] === undefined ? undefined : Number(process.argv[3]);
 const home = mkdtempSync(join(tmpdir(), "chatleaks-bench-"));
 const dir = join(home, ".claude", "projects", "-bench");
 mkdirSync(dir, { recursive: true });
@@ -44,7 +46,7 @@ while (written < target) {
 
 const env = { home, platform: process.platform, appData: join(home, "AppData"), xdgConfig: join(home, ".config"), cwd: home, codexHome: join(home, ".codex") };
 const started = performance.now();
-const result = await scan({ env, agents: ["claude-code"] });
+const result = await scan({ env, agents: ["claude-code"], ...(workers === undefined ? {} : { workers }) });
 const seconds = (performance.now() - started) / 1000;
 rmSync(home, { recursive: true, force: true });
 console.log(`${(result.bytes / 1024 / 1024).toFixed(0)} MB in ${fileIndex} files · ${n.toLocaleString()} records · ${seconds.toFixed(1)} s · ${(result.bytes / 1024 / 1024 / seconds).toFixed(0)} MB/s · ${result.findings.length} distinct secrets found (${secrets.length} seeded)`);

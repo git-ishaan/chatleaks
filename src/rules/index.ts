@@ -66,9 +66,17 @@ export const RULESET = load();
 export class KeywordIndex {
   private readonly table: Int32Array;
   private readonly out: number[][];
+  /** 1 where a state completes at least one keyword (skips empty lookups in the hot loop). */
+  private readonly hasOut: Uint8Array;
   private readonly always: number[] = [];
+  /** Rules run only around their keyword hits instead of over the whole text. */
+  readonly windowed: Uint8Array;
 
-  constructor(rules: readonly Rule[]) {
+  constructor(rules: readonly Rule[], windowedIds: readonly string[] = []) {
+    this.windowed = new Uint8Array(rules.length);
+    rules.forEach((r, i) => {
+      if (windowedIds.includes(r.id)) this.windowed[i] = 1;
+    });
     const next: Map<number, number>[] = [new Map()];
     const out: Set<number>[] = [new Set()];
     rules.forEach((rule, ri) => {
@@ -114,26 +122,48 @@ export class KeywordIndex {
     }
     this.table = table;
     this.out = out.map((set) => [...set]);
+    this.hasOut = Uint8Array.from(this.out, (o) => (o.length > 0 ? 1 : 0));
   }
 
-  /** Indexes of rules worth running on this text. */
-  candidates(text: string): Set<number> {
-    const found = new Set<number>(this.always);
-    const { table, out } = this;
+  /**
+   * Rules worth running on this text, and for windowed rules the offsets where their keywords end
+   * (at most 256 per rule; beyond that the rule runs on the whole text).
+   */
+  candidates(text: string): { rules: number[]; windows: Map<number, number[]> } {
+    const { table, out, hasOut, windowed } = this;
+    const seen = new Uint8Array(windowed.length);
+    const rules: number[] = [];
+    const windows = new Map<number, number[]>();
+    for (const r of this.always) {
+      seen[r] = 1;
+      rules.push(r);
+    }
     let state = 0;
     for (let i = 0; i < text.length; i++) {
       let c = text.charCodeAt(i);
       if (c >= 65 && c <= 90) c += 32; // ASCII lower-case
-      if (c >= 128) {
+      else if (c >= 128) {
         state = 0;
         continue;
       }
       state = table[state * 128 + c] as number;
-      const hits = out[state] as number[];
-      for (let k = 0; k < hits.length; k++) found.add(hits[k] as number);
+      if (hasOut[state] === 0) continue;
+      for (const r of out[state] as number[]) {
+        if (seen[r] === 0) {
+          seen[r] = 1;
+          rules.push(r);
+        }
+        if (windowed[r] === 1) {
+          let w = windows.get(r);
+          if (!w) windows.set(r, (w = []));
+          if (w.length <= 256) w.push(i + 1);
+        }
+      }
     }
-    return found;
+    for (const [r, w] of windows) if (w.length > 256) windows.delete(r);
+    return { rules, windows };
   }
 }
 
-export const KEYWORDS = new KeywordIndex(RULESET.rules);
+/** The generic rule matches "<keyword> = <value>", so it only needs to run near its keywords. */
+export const KEYWORDS = new KeywordIndex(RULESET.rules, ["generic-api-key"]);

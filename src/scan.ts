@@ -54,7 +54,7 @@ export async function scan(opts: ScanOptions): Promise<ScanResult> {
     }
   }
 
-  const workerCount = opts.workers ?? (bytes >= PARALLEL_THRESHOLD && discovered.files.length > 1 ? Math.min(8, Math.max(1, availableParallelism() - 1), discovered.files.length) : 0);
+  const workerCount = opts.workers ?? (bytes >= PARALLEL_THRESHOLD && discovered.files.length > 1 ? Math.min(8, availableParallelism(), discovered.files.length) : 0);
   const results = workerCount > 0 ? await scanInWorkers(discovered.files, workerCount, opts.onProgress) : await scanHere(discovered.files, opts.onProgress);
 
   const matches: Match[] = [];
