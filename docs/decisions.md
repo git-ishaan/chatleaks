@@ -3,10 +3,14 @@
 One line each: decision — reason — date.
 
 - Detection rules converted from gitleaks (commit 5f6ec56cfa6f, MIT) into `src/rules/gitleaks.json` by `scripts/import-gitleaks.mjs`; CI checks the JSON matches the vendored TOML — the PRD asks for 150+ maintained rules; converting at build time keeps runtime dependency-free — 2026-10-30
-- Go `(?i)` / `(?i:…)` modifiers make the whole JavaScript regex case-insensitive — JavaScript has no scoped modifiers on every supported Node; this can only widen a match, and entropy/allowlists still apply — 2026-10-30
+- Go `(?i)`, `(?i:…)`, `(?-i:…)` and `(?s:…)` become plain groups with whole-pattern `i` / `s` flags; the importer fails on any other flag group — Node 22 has no scoped modifiers (CI caught `(?-i:` compiling on Node 26 only); every change can only widen a match — 2026-10-30
 - Added `aws-secret-access-key` (context-keyword rule) and `database-url` — needed to verify AWS keys and to report the Postgres URLs the PRD names; gitleaks doesn't cover either directly — 2026-10-30
 - Aho-Corasick keyword index with a flat ASCII transition table — first version (Map per state) ran at 45 MB/s; the flat table doubled it to 97 MB/s — 2026-10-30
-- Worker threads for scans over 64 MB — single-threaded 1 GB took 10.6 s (inside 15 s on fast hardware only); 8 workers take 2.2 s — 2026-10-30
+- JSONL lines are parsed with native `JSON.parse`, not scanned as raw text — measured both: parsing is 117 vs 104 MB/s per core and 402 vs 289 MB/s on 4 workers — 2026-10-30
+- The generic rule runs only in windows around its keyword hits (80 characters before, 260 after); a match touching a window edge re-runs the rule on the full text — it was 24% of scan time; a test checks results match a full-text run at window edges — 2026-10-30
+- Allowlist stopwords always test the secret, regexes test their regexTarget (gitleaks semantics) — testing stopwords against the whole match silently disabled the generic rule ("token" is a stopword); caught by a test — 2026-10-30
+- Values right after `sha1/256/384/512` + `:`/`-`/`=` are digests, not secrets (generic rule) — Docker digests, npm integrity hashes and certificate pins were the only false positives on the clean corpus — 2026-10-30
+- Worker threads for scans over 64 MB, one per CPU core (up to 8) — GitHub's 4-core runner took 17.6 s for 1 GB with cores−1 workers before the optimizations above — 2026-10-30
 - SQLite via built-in `node:sqlite` instead of sql.js — no 31 MB dependency, reads WAL databases, and supports a reliable lock check for redaction; requires Node 22.13+ — 2026-10-30
 - Credential stores (`~/.codex/auth.json`, `~/.claude/.credentials.json`, `~/.gemini/oauth_creds.json`, …) are never scanned — they hold tools' own logins on purpose; reporting them would be noise (found in Phase 0) — 2026-10-30
 - Copilot Chat sessions are read as JSONL — Phase 0 showed current VS Code writes `chatSessions/*.jsonl`, not JSON as the PRD expected — 2026-10-30
