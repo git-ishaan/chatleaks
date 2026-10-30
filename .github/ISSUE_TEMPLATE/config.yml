@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security issue
+    url: https://github.com/git-ishaan/chatleaks/security/advisories/new
+    about: Report vulnerabilities privately
+  - name: Usage guide
+    url: https://github.com/git-ishaan/chatleaks/blob/main/docs/guide.md
+    about: Flags, verification, redaction, guard and troubleshooting

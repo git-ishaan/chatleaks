@@ -1,0 +1,26 @@
+name: Bug report
+description: Something doesn't work as documented
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "Never include a real secret. chatleaks' output is masked; keep it that way."
+  - type: input
+    id: command
+    attributes:
+      label: Command
+      placeholder: chatleaks --redact
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: chatleaks version, Node version, OS
+      placeholder: chatleaks 0.1.0 · Node 24.11 · macOS 15

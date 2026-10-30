@@ -1,0 +1,23 @@
+name: New or changed source
+description: An agent stores history somewhere chatleaks doesn't look (or the format changed)
+labels: [source]
+body:
+  - type: input
+    id: tool
+    attributes:
+      label: Tool and version
+      placeholder: Windsurf 1.12
+    validations:
+      required: true
+  - type: textarea
+    id: where
+    attributes:
+      label: Where it stores history, per OS
+      placeholder: "macOS: ~/Library/Application Support/... (folder names only)"
+    validations:
+      required: true
+  - type: textarea
+    id: format
+    attributes:
+      label: Format
+      description: File type and key names only (no contents). JSON keys or SQLite table names are perfect.

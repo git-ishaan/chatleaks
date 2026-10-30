@@ -1,0 +1,26 @@
+name: False positive
+description: chatleaks reported something that isn't a secret
+labels: [false-positive]
+body:
+  - type: markdown
+    attributes:
+      value: "**Never paste a real secret here**, not even one you think is fake. Describe it instead."
+  - type: input
+    id: type
+    attributes:
+      label: Reported type
+      placeholder: Generic secret
+    validations:
+      required: true
+  - type: textarea
+    id: shape
+    attributes:
+      label: What the text around it looks like
+      description: "Describe or rewrite it with the value replaced, e.g. `checksum: <64 hex characters>`"
+    validations:
+      required: true
+  - type: input
+    id: source
+    attributes:
+      label: Source
+      placeholder: Claude Code transcript
