@@ -38,6 +38,9 @@ export function fakeSecrets(seed = 42) {
 }
 export type FakeSecrets = ReturnType<typeof fakeSecrets>;
 
+/** Stored under Cursor's cursorAuth/ key in the fake home; must never be reported. */
+export const cursorLoginToken = `token ${fakeSecrets(99).stripe}`;
+
 function write(path: string, text: string | Buffer): void {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, text);
@@ -92,6 +95,8 @@ export function buildHome(platform: NodeJS.Platform = "darwin", secrets = fakeSe
   const db = new DatabaseSync(dbPath);
   db.exec("CREATE TABLE ItemTable (key TEXT UNIQUE ON CONFLICT REPLACE, value BLOB); CREATE TABLE cursorDiskKV (key TEXT UNIQUE ON CONFLICT REPLACE, value BLOB)");
   db.prepare("INSERT INTO ItemTable VALUES (?, ?)").run("workbench.panel.aichat.view", Buffer.from(JSON.stringify({ hidden: false })));
+  // Cursor's own login token: a credential store inside the same database, never reported.
+  db.prepare("INSERT INTO ItemTable VALUES (?, ?)").run("cursorAuth/accessToken", cursorLoginToken);
   db.prepare("INSERT INTO cursorDiskKV VALUES (?, ?)").run("bubbleId:1:2", Buffer.from(JSON.stringify({ type: 1, text: `my db is ${secrets.database} please fix the migration` })));
   db.close();
 

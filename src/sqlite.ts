@@ -22,6 +22,20 @@ function loadSqlite(): typeof import("node:sqlite") {
   }
 }
 
+/**
+ * Editors keep their own login tokens next to chat state (Cursor: ItemTable "cursorAuth/accessToken").
+ * Like other credential stores they're never scanned or rewritten: they aren't a leak, and redacting them
+ * would log the user out.
+ */
+const CREDENTIAL_KEY = /^cursorAuth\//;
+function isCredentialRow(row: Record<string, unknown>, columns: number): boolean {
+  for (let i = 0; i < columns; i++) {
+    const v = row[`c${i}`];
+    if (typeof v === "string" && CREDENTIAL_KEY.test(v)) return true;
+  }
+  return false;
+}
+
 const quote = (name: string) => `"${name.replace(/"/g, '""')}"`;
 
 export interface SqliteValue {
@@ -70,6 +84,7 @@ export function openSqlite(path: string, opts: { readOnly: boolean }): SqliteFil
           continue; // WITHOUT ROWID tables or virtual tables: skip rather than guess
         }
         for (const row of rows) {
+          if (isCredentialRow(row, textual.length)) continue;
           for (let i = 0; i < textual.length; i++) {
             const value = row[`c${i}`];
             if (typeof value === "string" && value.length > 0) {

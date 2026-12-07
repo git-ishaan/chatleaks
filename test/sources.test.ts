@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { after, describe, it } from "node:test";
 import { scan } from "../src/scan.js";
 import { discover } from "../src/sources.js";
-import { buildHome, cleanup } from "./helpers.js";
+import { buildHome, cleanup, cursorLoginToken } from "./helpers.js";
 
 after(cleanup);
 
@@ -24,6 +24,13 @@ describe("discovery (F1)", () => {
     const h = buildHome();
     const paths = discover(h.env).files.map((f) => f.path);
     for (const store of [".credentials.json", "auth.json", "oauth_creds.json"]) assert.ok(!paths.some((p) => p.endsWith(store)), `${store} was scanned`);
+  });
+
+  it("skips Cursor's own login token (cursorAuth/*) inside state.vscdb", async () => {
+    const h = buildHome();
+    const { findings } = await scan({ env: h.env, agents: ["cursor"] });
+    assert.ok(findings.length > 0, "the chat secret in the same database is still found");
+    assert.ok(!findings.some((f) => cursorLoginToken.includes(f.secret)), "cursorAuth value was reported");
   });
 
   it("limits discovery to --agents", () => {
