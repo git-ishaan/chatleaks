@@ -27,6 +27,7 @@ One line each: decision — reason — date.
 - Guard uninstall restores settings.json byte for byte when it's unchanged since install, otherwise removes only chatleaks' entry — meets "removes every change it made" without clobbering later user edits — 2026-10-30
 - `guard check` lets a prompt through on its own errors — a bug in chatleaks must never block someone's work — 2026-10-30
 - The card's headline "agents" count excludes shell history, MCP configs and other files — they're sources, not AI agents; the breakdown still lists them — 2026-10-30
-- `fflate` advisory (via satori) accepted — it concerns malformed ZIP64 archives; satori only reads the bundled fonts, and the npm "fix" is a breaking downgrade of satori — 2026-10-30
+- `fflate` advisory (via satori) fixed by upgrading satori to 0.64.3, which pulls fflate 0.7.5; tests and the card render unchanged — 2026-12-07 (was accepted on 2026-10-30, when the only fix was a satori downgrade)
 - Rule-definition files (`gitleaks.toml`, the converted `gitleaks.json`) are never scanned — they contain the patterns themselves (the Bedrock short-lived rule is a literal prefix of real tokens); found by scanning this repository with chatleaks — 2026-10-30
 - Suggested features SF1–SF6 not built — they need the owner's approval (S10) — 2026-10-30
+- All 101 gitleaks "keyword = value" rules (regex starting `[\w.-]{0,50}?(?:`) run only in windows around their keywords, not just generic-api-key, and a cut at a window's start no longer forces a full rescan (the prefix is optional, no lookbehind) — the first scan of real history took 102 s for 288 MB, almost all of it okta/sumologic rules over 1 MB tool outputs; now 1.3 s with identical findings — 2026-12-07

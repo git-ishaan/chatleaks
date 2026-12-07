@@ -173,5 +173,13 @@ export class KeywordIndex {
   }
 }
 
-/** The generic rule matches "<keyword> = <value>", so it only needs to run near its keywords. */
-export const KEYWORDS = new KeywordIndex(RULESET.rules, ["generic-api-key"]);
+/**
+ * gitleaks' "<keyword> = <value>" rules (generic-api-key and about 100 vendor rules) all start with this
+ * optional prefix, so they only need to run near their keywords. Over a whole 1 MB tool output each one
+ * costs seconds.
+ */
+export const KEYWORD_VALUE_PREFIX = "[\\w.-]{0,50}?(?:";
+export const KEYWORDS = new KeywordIndex(
+  RULESET.rules,
+  RULESET.rules.filter((r) => r.regex.source.startsWith(KEYWORD_VALUE_PREFIX)).map((r) => r.id),
+);

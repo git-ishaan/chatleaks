@@ -99,8 +99,8 @@ export function scanText(text: string): RawMatch[] {
 }
 
 /**
- * Runs one rule over text[from, to) and adds its matches. Returns true when a match touches a window
- * edge that isn't the edge of the text, meaning the window may have cut it.
+ * Runs one rule over text[from, to) and adds its matches. Returns true when a match touches the window's
+ * end and that isn't the end of the text, meaning the window may have cut it.
  */
 function collect(rule: Rule, text: string, from: number, to: number, out: RawMatch[]): boolean {
   const part = from === 0 && to === text.length ? text : text.slice(from, to);
@@ -112,7 +112,9 @@ function collect(rule: Rule, text: string, from: number, to: number, out: RawMat
       rule.regex.lastIndex++;
       continue;
     }
-    if ((from > 0 && m.index === 0) || (to < text.length && m.index + m[0].length >= part.length)) {
+    // Windowed rules start with an optional prefix and no lookbehind, so a match cut at the window's start
+    // still holds the same secret; only a cut at the end can lose part of it.
+    if (to < text.length && m.index + m[0].length >= part.length) {
       cut = true;
       continue;
     }

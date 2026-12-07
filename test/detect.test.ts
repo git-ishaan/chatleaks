@@ -126,6 +126,19 @@ describe("detection (A2)", () => {
   it("skips large binary blobs (base64 images) instead of scanning them", () => {
     assert.deepEqual(scanText("A".repeat(300 * 1024)), []);
   });
+
+  it("runs keyword = value rules only near their keywords, so a 1 MB tool output stays fast", () => {
+    // A real session had 1 MB strings where okta/sumo rules each took 1–2.5 s over the whole text.
+    const word = "x".repeat(60);
+    const filler = Array.from({ length: 16_000 }, (_, i) => (i % 4000 === 0 ? `${word}okta${word}sumo` : word)).join(" ");
+    const token = "00" + Array.from({ length: 40 }, (_, i) => "aB3dE5fG7hJ9kL2mN4pQ6rS8tU1vW0xYzCqRsTuVw"[(i * 7) % 41]).join("");
+    const text = `${filler}\nOKTA_API_TOKEN = ${token}\n`;
+    const started = performance.now();
+    const hits = scanText(text);
+    const ms = performance.now() - started;
+    assert.ok(hits.some((h) => h.ruleId === "okta-access-token" && h.secret === token), "okta token near the end still found");
+    assert.ok(ms < 500, `took ${ms.toFixed(0)} ms`);
+  });
 });
 
 describe("helpers", () => {
