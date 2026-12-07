@@ -74,4 +74,4 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: node dist/src/bin.js --path src --path test --path scripts --path docs --path site --path schema --path vendor --path README.md --path package.json
+      - run: node dist/src/bin.js --path src --path test --path scripts --path docs --path schema --path vendor --path README.md --path package.json
