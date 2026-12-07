@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -58,6 +58,46 @@ describe("chatleaks CLI", () => {
     for (const [name, value] of Object.entries(h.secrets)) assert.ok(!all.includes(value), `${name} leaked into output`);
     // Not even long prefixes.
     for (const value of Object.values(h.secrets)) assert.ok(!all.includes(value.slice(0, 12)), "only 4 characters are ever shown");
+  });
+
+  it("hides local dev databases with default passwords unless --include-local", async () => {
+    const h = buildHome();
+    const notes = join(tempDir(), "notes.md");
+    const local = ["postgres", "://postgres:postgres@localhost:5432/shop_dev"].join("");
+    const realLocal = ["postgres", "://shop:", fakeSecrets(5).stripe.slice(-14), "@127.0.0.1:5432/shop"].join("");
+    writeFileSync(notes, `dev db ${local}\nand ${realLocal}\n`);
+    const t = io(h);
+    assert.equal(await main(["--path", notes], t.io), 1);
+    assert.match(t.out(), /1 secret found/);
+    assert.match(t.out(), /Not shown +1 local dev database with default passwords \(--include-local\)/);
+    const all = io(h);
+    await main(["--path", notes, "--include-local", "--json"], all.io);
+    assert.equal(JSON.parse(all.out()).findings.length, 2);
+  });
+
+  it("ignore hides a reviewed value until --remove, matched by its full hash", async () => {
+    const h = buildHome();
+    const first = io(h);
+    await main(["--json"], first.io);
+    const [target, ...others] = JSON.parse(first.out()).findings as { id: string }[];
+    const add = io(h);
+    assert.equal(await main(["ignore", (target as { id: string }).id], add.io), 0);
+    assert.match(add.out(), /ignored [0-9a-f]{6}/);
+    const after = io(h);
+    await main(["--json"], after.io);
+    const report = JSON.parse(after.out());
+    assert.equal(report.findings.length, others.length);
+    assert.deepEqual(report.hidden, { localDev: 0, ignored: 1 });
+    const list = io(h);
+    await main(["ignore", "--list"], list.io);
+    assert.match(list.out(), new RegExp((target as { id: string }).id));
+    assert.equal(await main(["ignore", "--remove", (target as { id: string }).id], io(h).io), 0);
+    const back = io(h);
+    await main(["--json"], back.io);
+    assert.equal(JSON.parse(back.out()).findings.length, others.length + 1);
+    const bad = io(h);
+    assert.equal(await main(["ignore", "abcdef"], bad.io), 2);
+    assert.match(bad.err(), /No secret with id abcdef/);
   });
 
   it("--json matches the published schema (A4)", async () => {

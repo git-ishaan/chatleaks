@@ -4,7 +4,7 @@
   "title": "chatleaks --json report",
   "description": "Output of `chatleaks --json`. Secret values are never included; `masked` holds the first four characters only.",
   "type": "object",
-  "required": ["version", "scannedBytes", "durationMs", "sources", "findings", "verifyCalls", "errors"],
+  "required": ["version", "scannedBytes", "durationMs", "sources", "findings", "hidden", "verifyCalls", "errors"],
   "additionalProperties": false,
   "properties": {
     "version": { "type": "string" },
@@ -52,6 +52,16 @@
           "statusDetail": { "type": ["string", "null"] },
           "rotateUrl": { "type": ["string", "null"] }
         }
+      }
+    },
+    "hidden": {
+      "description": "Findings left out of `findings`: local dev database URLs with default passwords (shown with --include-local) and values marked with `chatleaks ignore`.",
+      "type": "object",
+      "required": ["localDev", "ignored"],
+      "additionalProperties": false,
+      "properties": {
+        "localDev": { "type": "integer", "minimum": 0 },
+        "ignored": { "type": "integer", "minimum": 0 }
       }
     },
     "verifyCalls": {

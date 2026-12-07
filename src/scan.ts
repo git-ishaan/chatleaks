@@ -1,7 +1,7 @@
 import { statSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { Worker } from "node:worker_threads";
-import { aggregate, pairAwsKeys } from "./findings.js";
+import { aggregate, hashOf, isLocalDevDatabase, pairAwsKeys } from "./findings.js";
 import type { Agent, Finding, Match, SourceFile } from "./model.js";
 import { discover, type Env } from "./sources.js";
 import { scanFile, type WorkerMatch, type WorkerReply } from "./worker.js";
@@ -15,6 +15,10 @@ export interface ScanOptions {
   onProgress?: ((done: number, total: number, file: SourceFile) => void) | undefined;
   /** Worker threads to use; 0 scans on the main thread. Default: decided by the amount of data. */
   workers?: number;
+  /** Report local dev database URLs with default passwords too (hidden by default). */
+  includeLocal?: boolean;
+  /** sha256 hashes of values the user marked as not a leak (`chatleaks ignore`). */
+  ignored?: ReadonlySet<string>;
 }
 
 export interface ScanResult {
@@ -27,6 +31,8 @@ export interface ScanResult {
   ms: number;
   /** Files that couldn't be read, with the reason. */
   errors: { path: string; message: string }[];
+  /** Findings left out of `findings`: local dev databases and ones the user ignored. */
+  hidden: { localDev: number; ignored: number };
 }
 
 /** Below this, starting worker threads costs more than it saves. */
@@ -77,9 +83,15 @@ export async function scan(opts: ScanOptions): Promise<ScanResult> {
     }
   }
   // AWS secret keys are reported, but also used to verify the access key they belong to.
-  const findings = aggregate(matches);
-  pairAwsKeys(findings, matches);
-  return { findings, matches, sources: discovered.files, summary: discovered.summary, bytes, ms: Date.now() - started, errors };
+  const all = aggregate(matches);
+  pairAwsKeys(all, matches);
+  const hidden = { localDev: 0, ignored: 0 };
+  const findings = all.filter((f) => {
+    if (opts.ignored?.has(hashOf(f.secret))) return hidden.ignored++, false;
+    if (!opts.includeLocal && isLocalDevDatabase(f)) return hidden.localDev++, false;
+    return true;
+  });
+  return { findings, matches, sources: discovered.files, summary: discovered.summary, bytes, ms: Date.now() - started, errors, hidden };
 }
 
 type Results = Map<string, { matches: WorkerMatch[] } | { error: string }>;

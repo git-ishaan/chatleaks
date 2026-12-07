@@ -9,9 +9,10 @@ Everything you need to find, check and clean up secrets in your AI chat history.
 - [5. Removing secrets from history](#5-removing-secrets-from-history)
 - [6. Preventing new leaks (guard)](#6-preventing-new-leaks-guard)
 - [7. Watch mode](#7-watch-mode)
-- [8. Share card and team mode](#8-share-card-and-team-mode)
-- [9. Troubleshooting](#9-troubleshooting)
-- [10. FAQ](#10-faq)
+- [8. Ignoring values you've checked](#8-ignoring-values-youve-checked)
+- [9. Share card and team mode](#9-share-card-and-team-mode)
+- [10. Troubleshooting](#10-troubleshooting)
+- [11. FAQ](#11-faq)
 
 ## 1. Install
 
@@ -42,6 +43,8 @@ chatleaks looks in every known history location for Claude Code, Codex, Cursor, 
 | `PLACES` | How many separate places hold it |
 | `STATUS` | `? run --verify` until you check it |
 
+A `Not shown` line counts what's left out of the table: local dev databases with default passwords (`postgres:postgres@localhost`, user = password), shown with `--include-local`, and values you marked with `chatleaks ignore`.
+
 Then: `chatleaks --verify` to see which still work, rotate the live ones (links are printed), and `chatleaks --redact` to remove them from disk.
 
 ## 3. Commands and flags
@@ -51,6 +54,8 @@ chatleaks [options]                       scan
 chatleaks restore [backup]                undo a --redact
 chatleaks guard install|uninstall|status  block prompts with secrets (Claude Code)
 chatleaks watch [--every 30m] [--once]    re-check and notify about new secrets
+chatleaks ignore <id>... | --list | --remove <id>...
+                                          stop reporting values you checked
 ```
 
 ### Scan
@@ -60,6 +65,7 @@ chatleaks watch [--every 30m] [--once]    re-check and notify about new secrets
 | `--agents <list>` | Only these sources: `claude-code`, `codex`, `cursor`, `copilot`, `gemini`, `windsurf`, `aider`, `mcp-config`, `shell` |
 | `--path <path>` | Scan this file or folder instead of the known locations (repeatable). For exported chats, a project folder, a backup. |
 | `--details` | List every place each secret appears (file and line, or database table and row) |
+| `--include-local` | Also report database URLs on this machine (`localhost`, `127.0.0.1`) whose password is a default (`postgres`, `password`, `root`…) or equals the username. Hidden by default: they're local dev databases, not leaks. A local URL with a real password is always reported. |
 
 ### Actions
 
@@ -166,7 +172,19 @@ A cron example (every hour):
 0 * * * * /usr/local/bin/chatleaks watch --once
 ```
 
-## 8. Share card and team mode
+## 8. Ignoring values you've checked
+
+Some findings are real-looking values that aren't secrets: a demo key in docs, a test fixture. Mark them once and they stop appearing:
+
+```bash
+chatleaks ignore 7ccab3 f7102d     # ids from the first column
+chatleaks ignore --list            # what's ignored, with type and masked value
+chatleaks ignore --remove 7ccab3   # report it again
+```
+
+Ignored values aren't reported, verified, redacted or counted in the exit code, the card or `--counts-only`, and watch mode doesn't notify about them. They're stored in `~/.chatleaks/ignored.json` by the full SHA-256 of the value (not the 6-character id), so a different secret can never be hidden by accident. If you found the value with `--path` or `--agents`, pass the same flags to `ignore`.
+
+## 9. Share card and team mode
 
 ```bash
 chatleaks --card              # chatleaks-card.png + .svg
@@ -185,7 +203,7 @@ chatleaks --counts-only
 { "version": "0.1.0", "secrets": 8, "places": 11, "live": null, "byAgent": { "claude-code": 4 }, "byType": { "GitHub token": 1 } }
 ```
 
-## 9. Troubleshooting
+## 10. Troubleshooting
 
 | Message | Cause and fix |
 |---------|---------------|
@@ -197,9 +215,9 @@ chatleaks --counts-only
 | `~/.claude/settings.json isn't valid JSON, so chatleaks won't touch it` | Fix the file (or let Claude Code rewrite it), then `guard install` again. |
 | `couldn't read <file>` | The file couldn't be opened (permissions, or it's being written). Everything else was still scanned. |
 | A source shows `not installed` but you use it | Its history may be in a custom location. Scan it with `--path`, and please open a "New or changed source" issue. |
-| A finding isn't a secret | Please open a false-positive issue with the masked value's type and a description of the text around it (never the value). |
+| A finding isn't a secret | Hide it with `chatleaks ignore <id>`, and please open a false-positive issue with the masked value's type and a description of the text around it (never the value). |
 
-## 10. FAQ
+## 11. FAQ
 
 **Does chatleaks upload anything?** No. Scanning, redaction and the card are offline. Only `--verify` makes network requests, one per key, to the provider that issued it, and they're all listed.
 

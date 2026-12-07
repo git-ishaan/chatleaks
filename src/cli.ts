@@ -5,6 +5,7 @@ import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 import { cardSentence, countsOf, renderCard } from "./card.js";
 import { checkPrompt, guardStatus, installGuard, uninstallGuard } from "./guard.js";
+import { entryFor, ignoredHashes, loadIgnored, saveIgnored } from "./ignore.js";
 import { AGENT_NAMES, AGENTS, UserError, type Agent } from "./model.js";
 import { applyRedaction, listBackups, planRedaction, restoreBackup } from "./redact.js";
 import { renderTerminal, toCountsJson, toJson, type TerminalStyle } from "./report.js";
@@ -25,6 +26,8 @@ Usage
                                       block prompts that contain secrets (Claude Code)
   chatleaks watch [--every 30m] [--once]
                                       re-check regularly and notify about new secrets
+  chatleaks ignore <id>... | --list | --remove <id>...
+                                      stop reporting values you checked (demo keys, fixtures)
 
 Examples
   chatleaks                           what's in my history?
@@ -36,6 +39,8 @@ Scan
       --agents <list>     Only these: ${AGENTS.filter((a) => a !== "file").join(", ")}
       --path <path>       Scan this file or folder instead (repeatable), e.g. exported chats
       --details           List every place each secret appears
+      --include-local     Also report local dev databases with default passwords
+                          (postgres:postgres@localhost); hidden by default
 
 Actions
       --verify            Check which secrets still work, with one read-only call to the issuer each
@@ -72,6 +77,9 @@ const OPTIONS = {
   quiet: { type: "boolean", short: "q" },
   plain: { type: "boolean" },
   "no-color": { type: "boolean" },
+  "include-local": { type: "boolean" },
+  list: { type: "boolean" },
+  remove: { type: "boolean" },
   every: { type: "string" },
   once: { type: "boolean" },
   help: { type: "boolean", short: "h" },
@@ -117,6 +125,8 @@ export async function main(argv: string[], io: CliIO = processIO()): Promise<num
       return restore(sub, io, print);
     }
     if (command === "watch") return await watch(o.every, o.once === true, io, print, parseAgents(o.agents));
+    if ((o.list || o.remove) && command !== "ignore") throw new UserError("--list and --remove only apply to chatleaks ignore.");
+    if (command === "ignore") return await ignore(args.positionals.slice(1), o, io, print);
     if (command !== undefined) throw new UserError(`Unknown command "${command}". Run chatleaks --help for usage.`);
     if (o.yes && !o.redact) throw new UserError("--yes only applies to --redact.");
     if (o.json && o["counts-only"]) throw new UserError("Use --json or --counts-only, not both.");
@@ -126,7 +136,7 @@ export async function main(argv: string[], io: CliIO = processIO()): Promise<num
     if (o.path && files?.length === 0) throw new UserError(`Nothing to scan in ${o.path.join(", ")}: no text, JSON or SQLite files there.`);
     const progress = io.isTTY && !o.json && !o["counts-only"] && !o.quiet;
     if (progress) io.stderr(style.dim("finding chat history…\r"));
-    const result = await scan({ env: io.env, agents, files, onProgress: progress ? (d, t) => io.stderr(style.dim(`scanning ${d}/${t} files…\r`)) : undefined });
+    const result = await scan({ env: io.env, agents, files, includeLocal: o["include-local"] === true, ignored: ignoredHashes(io.stateDir), onProgress: progress ? (d, t) => io.stderr(style.dim(`scanning ${d}/${t} files…\r`)) : undefined });
     if (progress) io.stderr(" ".repeat(40) + "\r");
 
     if (o.reveal !== undefined) return await reveal(o.reveal, result, io, print);
@@ -220,6 +230,39 @@ async function redact(r: ScanResult, yes: boolean, io: CliIO, print: (s: string)
   return left.length === 0 && res.skipped.length === 0 ? 0 : 1;
 }
 
+async function ignore(ids: string[], o: { list?: boolean; remove?: boolean; agents?: string; path?: string[] }, io: CliIO, print: (s: string) => void): Promise<number> {
+  const entries = loadIgnored(io.stateDir);
+  if (o.list) {
+    if (ids.length > 0) throw new UserError("--list takes no ids.");
+    if (entries.length === 0) print("  Nothing ignored.");
+    for (const e of entries) print(`  ${e.id}  ${e.type.padEnd(22)} ${e.masked}  ${e.ignoredAt.slice(0, 10)}`);
+    return 0;
+  }
+  if (ids.length === 0) throw new UserError("Give the id of each secret to ignore (first column of the report), or use --list.");
+  const wanted = ids.map((id) => id.toLowerCase());
+  if (o.remove) {
+    const missing = wanted.filter((id) => !entries.some((e) => e.id === id));
+    if (missing.length > 0) throw new UserError(`Not ignored: ${missing.join(", ")}. See chatleaks ignore --list.`);
+    saveIgnored(io.stateDir, entries.filter((e) => !wanted.includes(e.id)));
+    print(`  ${wanted.join(", ")} will be reported again.`);
+    return 0;
+  }
+  // Ids are matched against a fresh scan so the stored hash is of the actual value.
+  const files = o.path ? sourcesFromPaths(o.path) : undefined;
+  const { findings } = await scan({ env: io.env, agents: parseAgents(o.agents), files, includeLocal: true });
+  const missing = wanted.filter((id) => !findings.some((f) => f.id === id) && !entries.some((e) => e.id === id));
+  if (missing.length > 0) throw new UserError(`No secret with id ${missing.join(", ")}. Ids are in the first column of the report (scanned with the same --path/--agents).`);
+  for (const id of wanted) {
+    const f = findings.find((x) => x.id === id);
+    if (!f || entries.some((e) => e.hash === entryFor(f).hash)) continue;
+    entries.push(entryFor(f));
+    print(`  ignored ${f.id}  ${f.type} ${f.masked}`);
+  }
+  saveIgnored(io.stateDir, entries);
+  print(`  Ignored values aren't reported, verified or redacted. Undo: chatleaks ignore --remove <id>`);
+  return 0;
+}
+
 function restore(name: string | undefined, io: CliIO, print: (s: string) => void): number {
   const backups = listBackups(io.stateDir);
   if (name === undefined && backups.length > 1) print(`  ${backups.length} backups; restoring the latest (${backups[0]?.name}). Others: ${backups.slice(1).map((b) => b.name).join(", ")}`);
@@ -268,7 +311,7 @@ async function watch(every: string | undefined, once: boolean, io: CliIO, print:
   const seen = loadSeen(io.stateDir);
   const sleep = io.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
   for (;;) {
-    const result = await scan({ env: io.env, agents });
+    const result = await scan({ env: io.env, agents, ignored: ignoredHashes(io.stateDir) });
     const fresh = newSince(result.findings, seen);
     saveSeen(io.stateDir, seen);
     const when = new Date().toLocaleTimeString();

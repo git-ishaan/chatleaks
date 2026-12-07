@@ -131,6 +131,8 @@ None needed. Useful flags:
 | `--agents claude-code,cursor` | Only some sources |
 | `--path <file or folder>` | Scan exported chats or any folder instead |
 | `--details` | List every place each secret appears |
+| `--include-local` | Also show local dev databases with default passwords (hidden by default) |
+| `chatleaks ignore <id>` | Stop reporting a value you checked (a demo key, a fixture); `--list`, `--remove` |
 | `--json` / `--counts-only` | Machine-readable report (masked) / numbers only for team checklists |
 | `--reveal <id>` | Show one full value after confirming |
 

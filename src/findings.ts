@@ -71,6 +71,25 @@ export function aggregate(matches: Match[]): Finding[] {
   return [...byHash.values()].sort((a, b) => (b.lastSeen?.getTime() ?? 0) - (a.lastSeen?.getTime() ?? 0) || a.type.localeCompare(b.type));
 }
 
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "0.0.0.0", "host.docker.internal"]);
+const DEFAULT_PASSWORDS = new Set(["postgres", "password", "root", "admin", "secret", "changeme", "example", "test", "dev", "mysql", "redis", "guest", "pass", "1234", "123456"]);
+
+/**
+ * A database URL on this machine with a default password (postgres:postgres@localhost, user = password):
+ * a local dev database, not a leaked credential. A local URL with a real password is still reported.
+ */
+export function isLocalDevDatabase(f: Pick<Finding, "ruleId" | "secret">): boolean {
+  if (f.ruleId !== "database-url") return false;
+  let url: URL;
+  try {
+    url = new URL(f.secret);
+  } catch {
+    return false;
+  }
+  const password = decodeURIComponent(url.password);
+  return LOCAL_HOSTS.has(url.hostname) && (password === decodeURIComponent(url.username) || DEFAULT_PASSWORDS.has(password.toLowerCase()));
+}
+
 /** Pairs each AWS access key with a secret access key found in the same context, for verification. */
 export function pairAwsKeys(findings: Finding[], matches: Match[]): void {
   const secretKeys = matches.filter((m) => m.ruleId === "aws-secret-access-key");

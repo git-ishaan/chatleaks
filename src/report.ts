@@ -40,6 +40,8 @@ export function renderTerminal(r: ScanResult, opts: { version: string; style: Te
     if (skipped) out.push(`  ${"Skipped".padEnd(15)} ${s.dim(skipped)}`);
   }
   out.push(`  ${"Scanned".padEnd(15)} ${fmtBytes(r.bytes)} in ${(r.ms / 1000).toFixed(1)}s`);
+  const hidden = hiddenLine(r.hidden);
+  if (hidden) out.push(`  ${"Not shown".padEnd(15)} ${s.dim(hidden)}`);
   for (const e of r.errors) out.push(`  ${s.yellow("couldn't read")} ${e.path}: ${e.message}`);
   out.push("");
 
@@ -84,6 +86,14 @@ export function renderTerminal(r: ScanResult, opts: { version: string; style: Te
   return out.join("\n");
 }
 
+/** "8 local dev databases with default passwords (--include-local) · 2 ignored (chatleaks ignore --list)" */
+export function hiddenLine(h: ScanResult["hidden"]): string {
+  const parts: string[] = [];
+  if (h.localDev > 0) parts.push(`${h.localDev} local dev database${h.localDev === 1 ? "" : "s"} with default passwords (--include-local)`);
+  if (h.ignored > 0) parts.push(`${h.ignored} ignored (chatleaks ignore --list)`);
+  return parts.join(" · ");
+}
+
 function statusCell(f: Finding, verified: boolean): string {
   if (!verified || !f.status) return "? run --verify";
   return STATUS_WORD[f.status];
@@ -110,6 +120,7 @@ export function toJson(r: ScanResult, opts: { version: string; verified: boolean
       statusDetail: f.statusDetail ?? null,
       rotateUrl: rotateUrl(f) ?? null,
     })),
+    hidden: r.hidden,
     verifyCalls: opts.calls.map((c) => ({ findingId: c.findingId, method: c.method, url: c.url, status: c.status ?? null, result: c.result })),
     errors: r.errors,
   };
