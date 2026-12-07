@@ -33,3 +33,13 @@ export const EXTRA_RULES: RuleSpec[] = [
     ],
   },
 ];
+
+/**
+ * Changes to converted gitleaks rules. gitleaks' short-lived Bedrock rule is only the fixed token prefix
+ * ("bedrock-api-key-" + base64 of "bedrock.amazonaws.com"), so every real token became the same finding and
+ * --redact replaced the prefix but left the rest of the token. This captures the whole token, and the
+ * bare prefix (quoted from the rule itself) no longer matches.
+ */
+export const RULE_OVERRIDES: Record<string, Pick<RuleSpec, "regex">> = {
+  "aws-amazon-bedrock-api-key-short-lived": { regex: { source: "bedrock-api-key-YmVkcm9jay5hbWF6b25hd3MuY29t[A-Za-z0-9+/]{20,}={0,2}", flags: "" } },
+};

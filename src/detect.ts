@@ -59,6 +59,33 @@ const MAX_BLOB = 256 * 1024;
 /** "sha256:<value>", "sha512-<value>": a hash digest (Docker, npm integrity, certificate pins), not a secret. */
 const DIGEST_BEFORE = /sha(?:1|224|256|384|512)[:=-]\s*["']?$/i;
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** Placeholder passwords in examples: "secret123", "password", "changeme!". */
+const WEAK_PASSWORD = /^["']?(?:secret|password|passw0rd|pass|test|changeme|admin|qwerty|letmein|example)\d*[!@#]?["']?$/i;
+const WORD_CHAR = /[A-Za-z0-9_]/;
+/** A gitleaks rule definition quoted in a chat or grep output: regex = '''…'''. */
+const RULE_DEFINITION = /\bregex\s*=\s*'''/;
+
+/**
+ * Values that match a rule but aren't secrets, all seen in real chat history: published example keys
+ * (AWS documents its examples with "EXAMPLE" in them), YOUR_API_KEY placeholders, UUIDs (session and
+ * request ids), public keys, GitHub token prefixes inside longer random strings, and rule definitions
+ * quoted from a scanner config.
+ */
+function notASecret(ruleId: string, secret: string, text: string, index: number): boolean {
+  if (secret.includes("EXAMPLE") || /^your[_-]/i.test(secret)) return true;
+  if (ruleId.includes("password") && WEAK_PASSWORD.test(secret)) return true;
+  const before = text.slice(text.lastIndexOf("\n", index) + 1, index);
+  if (RULE_DEFINITION.test(before)) return true;
+  if (ruleId === "generic-api-key" && (UUID.test(secret) || /public[ _-]?key|pubkey/i.test(before))) return true;
+  if (ruleId.startsWith("github-")) {
+    const prev = text[index - 1] ?? "";
+    const next = text[index + secret.length] ?? "";
+    if (WORD_CHAR.test(prev) || WORD_CHAR.test(next)) return true;
+  }
+  return false;
+}
+
 /** How far a windowed rule looks around a keyword: before it (the name part) and after it (the value). */
 const WINDOW_BEFORE = 80;
 const WINDOW_AFTER = 260;
@@ -124,6 +151,7 @@ function collect(rule: Rule, text: string, from: number, to: number, out: RawMat
     const index = from + m.index + Math.max(0, m[0].indexOf(secret));
     if (allowedGlobally(secret) || allowedByRule(rule, secret, m[0], lineAround(text, index))) continue;
     if (rule.id === "generic-api-key" && DIGEST_BEFORE.test(text.slice(Math.max(0, index - 16), index))) continue;
+    if (notASecret(rule.id, secret, text, index)) continue;
     if (out.some((o) => o.ruleId === rule.id && o.index === index)) continue;
     out.push({ ruleId: rule.id, secret, index, context: text.slice(Math.max(0, index - 150), index + secret.length + 150) });
   }

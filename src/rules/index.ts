@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { EXTRA_RULES } from "./extra.js";
+import { EXTRA_RULES, RULE_OVERRIDES } from "./extra.js";
 
 interface Pattern {
   source: string;
@@ -43,7 +43,7 @@ const toRegExp = (p: Pattern, global = false) => new RegExp(p.source, `${p.flags
 
 function load(): { rules: Rule[]; allowRegexes: RegExp[]; stopwords: string[]; source: string } {
   const file = JSON.parse(readFileSync(new URL("./gitleaks.json", import.meta.url), "utf8")) as RuleFile;
-  const specs = [...file.rules, ...EXTRA_RULES];
+  const specs = [...file.rules.map((r) => ({ ...r, ...RULE_OVERRIDES[r.id] })), ...EXTRA_RULES];
   const rules = specs.map((r) => ({
     id: r.id,
     description: r.description,

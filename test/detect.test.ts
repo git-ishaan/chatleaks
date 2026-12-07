@@ -127,6 +127,31 @@ describe("detection (A2)", () => {
     assert.deepEqual(scanText("A".repeat(300 * 1024)), []);
   });
 
+  it("skips values that match a rule but aren't secrets (found in real history)", () => {
+    const s = fakeSecrets(7);
+    const j = (...p: string[]) => p.join("");
+    const notSecrets = [
+      ["AWS documentation example", j("accessKeyId: 'AKIDEXAMPLE', secretAccessKey: '", "wJalrXUtnFEMI/K7MDENG+bPxRfiCY", "EXAMPLEKEY", "'")],
+      ["placeholder", j('curl https://api.acme.io -H "x-api-key: ', "YOUR_API_KEY", '"')],
+      ["example password", j('{ "email": "alice@example.com", "password": "', "secret123", '" }')],
+      ["UUID", j("session_token = ", "3f2b9c1e-8d4a-4f6b-9e2d-7a1c5b8e0f34")],
+      ["public key", j("signing public key: ", "ed25519:", s.awsSecret.replace(/[/+]/g, "x"), "Q")],
+      ["GitHub prefix inside a longer string", j("blob=", "Zk3_", s.github.replace("ghp_", "ghu_"), "Xq9")],
+      ["rule definition", j("232-regex = '''", "bedrock-api-key-", "YmVkcm9jay5hbWF6b25hd3MuY29t", "'''")],
+    ];
+    for (const [what, text] of notSecrets) assert.deepEqual(scanText(text as string).map((m) => m.ruleId), [], `${what} was reported`);
+  });
+
+  it("still finds the real thing next to those patterns", () => {
+    const s = fakeSecrets(7);
+    const j = (...p: string[]) => p.join("");
+    assert.equal(scanText(`GITHUB_TOKEN=${s.github}\n`)[0]?.secret, s.github);
+    assert.equal(scanText(`"password": "${s.awsSecret.slice(0, 16).replace(/[/+]/g, "k")}"`)[0]?.ruleId, "hashicorp-tf-password");
+    // Short-lived Bedrock tokens: the whole token is the secret, not gitleaks' fixed prefix.
+    const bedrock = j("bedrock-api-key-", "YmVkcm9jay5hbWF6b25hd3MuY29t", Buffer.from(`/?Action=CallWithBearerToken&X-Amz-Credential=${s.aws}`).toString("base64"));
+    assert.equal(scanText(`AWS_BEARER_TOKEN_BEDROCK=${bedrock}\n`)[0]?.secret, bedrock);
+  });
+
   it("runs keyword = value rules only near their keywords, so a 1 MB tool output stays fast", () => {
     // A real session had 1 MB strings where okta/sumo rules each took 1–2.5 s over the whole text.
     const word = "x".repeat(60);
