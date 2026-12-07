@@ -4,24 +4,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
-### Added
-
-- `chatleaks ignore <id>... | --list | --remove <id>...`: stop reporting values you've checked, stored by full SHA-256 in `~/.chatleaks/ignored.json`.
-- `--include-local`: local dev database URLs with default passwords (`postgres:postgres@localhost`) are hidden by default and counted on a `Not shown` line; `hidden` in `--json`.
-
-### Fixed
-
-- Scanning real history was far slower than the benchmark (289 MB took 102 s): about 100 gitleaks keyword rules ran over whole 1 MB tool outputs. They now run only near their keywords (1.2 s, same findings).
-- False positives found in real history: AWS documentation example keys, `YOUR_API_KEY` placeholders, example passwords, UUIDs and public keys, GitHub token prefixes inside longer strings, quoted rule definitions.
-- Cursor's own login token (`cursorAuth/*` in state.vscdb) is no longer reported or redacted.
-- Short-lived Amazon Bedrock tokens are captured whole; before, `--redact` replaced only the fixed prefix.
-- `fflate` advisory, by upgrading satori to 0.64.3.
-
-### Removed
-
-- The landing page (`site/`); the README is the project page.
-
-## [0.1.0] - 2026-10-30
+## [0.1.0] - 2026-12-07
 
 ### Added
 
@@ -34,4 +17,6 @@ All notable changes to this project are documented here. The format follows [Kee
 - `chatleaks watch [--every] [--once]` with desktop notifications (counts only).
 - `--card`: 1200×630 PNG/SVG share card with counts only.
 - `--reveal <id>`: show one value after confirmation.
-- Worker threads for large histories (1 GB in about 2 s on an M4 Pro).
+- `chatleaks ignore <id>... | --list | --remove <id>...`: stop reporting values you've checked, stored by full SHA-256 in `~/.chatleaks/ignored.json`.
+- Local dev database URLs with default passwords (`postgres:postgres@localhost`) are hidden by default and counted on a `Not shown` line; `--include-local` shows them.
+- Worker threads for large histories (1 GB in about 2 s on an M4 Pro), and keyword rules run only near their keywords (a real 306 MB history in 1.2 s).
