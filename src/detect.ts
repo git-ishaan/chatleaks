@@ -63,17 +63,19 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Placeholder passwords in examples: "secret123", "password", "changeme!". */
 const WEAK_PASSWORD = /^["']?(?:secret|password|passw0rd|pass|test|changeme|admin|qwerty|letmein|example)\d*[!@#]?["']?$/i;
 const WORD_CHAR = /[A-Za-z0-9_]/;
+/** base64 of "bedrock.amazonaws.com": the fixed start of every short-lived Bedrock token, public on its own. */
+const BEDROCK_PREFIX = "YmVkcm9jay5hbWF6b25hd3MuY29t";
 /** A gitleaks rule definition quoted in a chat or grep output: regex = '''…'''. */
 const RULE_DEFINITION = /\bregex\s*=\s*'''/;
 
 /**
  * Values that match a rule but aren't secrets, all seen in real chat history: published example keys
  * (AWS documents its examples with "EXAMPLE" in them), YOUR_API_KEY placeholders, UUIDs (session and
- * request ids), public keys, GitHub token prefixes inside longer random strings, and rule definitions
- * quoted from a scanner config.
+ * request ids), public keys, GitHub token prefixes inside longer random strings, rule definitions
+ * quoted from a scanner config, and the public Bedrock token prefix on its own.
  */
 function notASecret(ruleId: string, secret: string, text: string, index: number): boolean {
-  if (secret.includes("EXAMPLE") || /^your[_-]/i.test(secret)) return true;
+  if (secret.includes("EXAMPLE") || /^your[_-]/i.test(secret) || secret === BEDROCK_PREFIX) return true;
   if (ruleId.includes("password") && WEAK_PASSWORD.test(secret)) return true;
   const before = text.slice(text.lastIndexOf("\n", index) + 1, index);
   if (RULE_DEFINITION.test(before)) return true;

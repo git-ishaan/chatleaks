@@ -138,6 +138,7 @@ describe("detection (A2)", () => {
       ["public key", j("signing public key: ", "ed25519:", s.awsSecret.replace(/[/+]/g, "x"), "Q")],
       ["GitHub prefix inside a longer string", j("blob=", "Zk3_", s.github.replace("ghp_", "ghu_"), "Xq9")],
       ["rule definition", j("232-regex = '''", "bedrock-api-key-", "YmVkcm9jay5hbWF6b25hd3MuY29t", "'''")],
+      ["public Bedrock prefix alone", j('const bedrock = j("bedrock-api-key-", "', "YmVkcm9jay5hbWF6b25hd3MuY29t", '", rest);')],
     ];
     for (const [what, text] of notSecrets) assert.deepEqual(scanText(text as string).map((m) => m.ruleId), [], `${what} was reported`);
   });
