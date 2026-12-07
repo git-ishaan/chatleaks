@@ -18,11 +18,11 @@ Everything you need to find, check and clean up secrets in your AI chat history.
 **Requirements:** Node.js 22.13 or newer (chatleaks reads Cursor's SQLite files with Node's built-in `node:sqlite`). Nothing else.
 
 ```bash
-npm install -g github:git-ishaan/chatleaks   # from GitHub (needs access to the repository)
+npm install -g chatleaks
 chatleaks --version
 ```
 
-When chatleaks is published to npm, `npx chatleaks` will run it without installing.
+Or run it once without installing: `npx chatleaks`.
 
 ## 2. Quick start
 

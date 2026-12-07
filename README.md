@@ -41,13 +41,11 @@ chatleaks v0.1.0 · scanning AI chat history on this machine (nothing leaves it)
 
 ## Quick start
 
-> chatleaks is not on npm yet. Until it is, install it from GitHub (needs access to this repository):
->
-> ```bash
-> npm install -g github:git-ishaan/chatleaks
-> ```
->
-> Once published, `npx chatleaks` will work with no install. Requires Node.js 22.13 or newer.
+```bash
+npm install -g chatleaks     # or run it once with: npx chatleaks
+```
+
+Requires Node.js 22.13 or newer.
 
 ```bash
 chatleaks                # find secrets in your AI chat history
